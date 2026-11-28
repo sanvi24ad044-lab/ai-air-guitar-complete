@@ -1,12 +1,12 @@
 import * as Tone from 'tone';
 
 export const CHORDS = {
-  C_MAJ: { name: 'C Major',   color: '#fbbf24', notes: ['C3', 'E3', 'G3', 'C4', 'E4', 'G4'] },
-  G_MAJ: { name: 'G Major',   color: '#34d399', notes: ['G2', 'B2', 'D3', 'G3', 'B3', 'G4'] },
-  A_MIN: { name: 'A Minor',   color: '#38bdf8', notes: ['A2', 'E3', 'A3', 'C4', 'E4', 'A4'] },
-  E_MIN: { name: 'E Minor',   color: '#c084fc', notes: ['E2', 'B2', 'E3', 'G3', 'B3', 'E4'] },
-  F_MAJ: { name: 'F Major',   color: '#fb7185', notes: ['F2', 'C3', 'F3', 'A3', 'C4', 'F4'] },
-  MUTE:  { name: 'Palm Mute', color: '#64748b', notes: [] }
+  C_MAJ: { name: 'C Major',   short: 'C',    fingers: '4 Fingers', color: '#fbbf24', notes: ['C3', 'E3', 'G3', 'C4', 'E4', 'G4'] },
+  G_MAJ: { name: 'G Major',   short: 'G',    fingers: '3 Fingers', color: '#34d399', notes: ['G2', 'B2', 'D3', 'G3', 'B3', 'G4'] },
+  A_MIN: { name: 'A Minor',   short: 'Am',   fingers: '2 Fingers', color: '#38bdf8', notes: ['A2', 'E3', 'A3', 'C4', 'E4', 'A4'] },
+  E_MIN: { name: 'E Minor',   short: 'Em',   fingers: '1 Finger',  color: '#c084fc', notes: ['E2', 'B2', 'E3', 'G3', 'B3', 'E4'] },
+  F_MAJ: { name: 'F Major',   short: 'F',    fingers: '5 Fingers', color: '#fb7185', notes: ['F2', 'C3', 'F3', 'A3', 'C4', 'F4'] },
+  MUTE:  { name: 'Palm Mute', short: 'Mute', fingers: 'Fist (0)',  color: '#64748b', notes: [] }
 };
 
 class GuitarEngine {
@@ -16,6 +16,7 @@ class GuitarEngine {
     this.reverbOn = true;
     this.chorusOn = false;
     this.recordDest = null;
+    this.bgSourceNode = null;
 
     this.analyser = new Tone.Analyser('fft', 64);
     this.reverb = new Tone.Reverb({ decay: 2.6, wet: 0.35 }).connect(this.analyser);
@@ -40,8 +41,21 @@ class GuitarEngine {
     this.chorus.start();
 
     const rawCtx = Tone.getContext().rawContext;
-    this.recordDest = rawCtx.createMediaStreamDestination();
-    this.analyser.connect(this.recordDest);
+    if (!this.recordDest) {
+      this.recordDest = rawCtx.createMediaStreamDestination();
+      this.analyser.connect(this.recordDest);
+    }
+  }
+
+  // Connects an HTML <audio> backing track so it plays through speakers AND gets recorded in video clips
+  connectBackingAudio(audioElement) {
+    if (!audioElement || this.bgSourceNode) return;
+    const rawCtx = Tone.getContext().rawContext;
+    this.bgSourceNode = rawCtx.createMediaElementSource(audioElement);
+    this.bgSourceNode.connect(rawCtx.destination);
+    if (this.recordDest) {
+      this.bgSourceNode.connect(this.recordDest);
+    }
   }
 
   getAudioStream() {

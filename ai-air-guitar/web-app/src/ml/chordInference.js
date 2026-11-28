@@ -1,5 +1,9 @@
 import * as ort from 'onnxruntime-web';
 
+// Prevent multi-threaded WASM worker memory spike in Chrome
+ort.env.wasm.numThreads = 1;
+ort.env.wasm.simd = true;
+
 const LABELS = ['A_MIN', 'C_MAJ', 'E_MIN', 'F_MAJ', 'G_MAJ', 'MUTE'];
 
 class ChordPredictor {
@@ -11,10 +15,12 @@ class ChordPredictor {
 
   async loadModel(modelUrl = '/models/chord_model.onnx') {
     try {
-      this.session = await ort.InferenceSession.create(modelUrl);
+      this.session = await ort.InferenceSession.create(modelUrl, {
+        executionProviders: ['wasm']
+      });
       console.log('Custom ONNX chord model loaded.');
-    } catch {
-      console.warn('No ONNX model found at /models/chord_model.onnx — using geometric fallback.');
+    } catch (err) {
+      console.warn('No ONNX model found at /models/chord_model.onnx — using geometric fallback.', err);
       this.session = null;
     }
   }
@@ -75,10 +81,24 @@ class ChordPredictor {
 
     if (this.session) {
       const features = this.normalizeLandmarks(rawLandmarks);
+      const inputName = this.session.inputNames[0];
+      const outputName = this.session.outputNames[0];
       const tensor = new ort.Tensor('float32', features, [1, 63]);
-      const results = await this.session.run({ float_input: tensor });
-      const output = results[this.session.outputNames[0]].data;
-      rawChord = typeof output[0] === 'string' ? output[0] : LABELS[Number(output[0])] || 'C_MAJ';
+
+      try {
+        const results = await this.session.run({ [inputName]: tensor });
+        const outTensor = results[outputName];
+        const output = outTensor.data;
+        rawChord = typeof output[0] === 'string' ? output[0] : LABELS[Number(output[0])] || 'C_MAJ';
+
+        // Explicitly free WASM tensor memory every frame
+        if (outTensor?.dispose) outTensor.dispose();
+        if (results[this.session.outputNames[1]]?.dispose) {
+          results[this.session.outputNames[1]].dispose();
+        }
+      } finally {
+        if (tensor?.dispose) tensor.dispose();
+      }
     } else {
       rawChord = this.fallbackHeuristic(rawLandmarks);
     }
